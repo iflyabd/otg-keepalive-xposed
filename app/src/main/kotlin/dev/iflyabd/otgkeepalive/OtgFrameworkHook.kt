@@ -20,6 +20,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
  *    "otg_auto_close_after_ten_min").
  * 3. In system_server ("android"), block SystemProperties writes that turn
  *    "persist.sys.oplus.otg_support" back to 0.
+ * 4. In system_server, on BOOT_COMPLETED, re-enable OTG when
+ *    "otg_keepalive_onboot" is ON.
  */
 object OtgFrameworkHook {
 
@@ -28,6 +30,7 @@ object OtgFrameworkHook {
         hookOtgAlarms(lpparam)
         if (lpparam.packageName == "android") {
             hookOtgSystemProperty(lpparam)
+            hookBootAutoEnable(lpparam)
         }
     }
 
@@ -160,5 +163,69 @@ object OtgFrameworkHook {
         } catch (e: Throwable) {
             XposedBridge.log("OtgKeepalive: SystemProperties hook failed: $e")
         }
+    }
+
+    /** 4. Boot: if "Turn on OTG at boot" is ON, re-enable OTG + keepalive after unlock. */
+    private fun hookBootAutoEnable(lpparam: XC_LoadPackage.LoadPackageParam) {
+        try {
+            XposedBridge.hookAllMethods(
+                XposedHelpers.findClass("android.app.ActivityThread", lpparam.classLoader),
+                "handleBindApplication",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        try {
+                            registerBootReceiver()
+                        } catch (e: Throwable) {
+                            XposedBridge.log("OtgKeepalive: boot receiver failed: $e")
+                        }
+                    }
+                },
+            )
+            XposedBridge.log("OtgKeepalive: boot hook installed")
+        } catch (e: Throwable) {
+            XposedBridge.log("OtgKeepalive: boot hook failed: $e")
+        }
+    }
+
+    private fun registerBootReceiver() {
+        val ctx = currentApp() ?: return
+        if (XposedHelpers.getAdditionalInstanceField(ctx, "otg_boot_registered") != null) return
+        XposedHelpers.setAdditionalInstanceField(ctx, "otg_boot_registered", true)
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: android.content.Intent) {
+                try {
+                    val cr = c.contentResolver
+                    val onboot = android.provider.Settings.Global.getInt(
+                        cr, OtgHelper.KEY_ONBOOT, 0,
+                    ) == 1
+                    if (!onboot) return
+                    XposedBridge.log("OtgKeepalive: boot: auto-enabling OTG + keepalive")
+                    android.provider.Settings.Global.putInt(cr, OtgHelper.KEY_KEEPALIVE, 1)
+                    try {
+                        val sp = XposedHelpers.findClass(
+                            "android.os.SystemProperties", c.classLoader,
+                        )
+                        XposedHelpers.callStaticMethod(
+                            sp, "set", "persist.sys.oplus.otg_support", "1",
+                        )
+                    } catch (e: Throwable) {
+                        XposedBridge.log("OtgKeepalive: boot setprop failed: $e")
+                    }
+                    try {
+                        android.provider.Settings.Global.putString(
+                            cr, "persist.sys.oplus.otg_support", "1",
+                        )
+                    } catch (e: Throwable) {
+                        XposedBridge.log("OtgKeepalive: boot settings mirror failed: $e")
+                    }
+                } catch (e: Throwable) {
+                    XposedBridge.log("OtgKeepalive: boot onReceive failed: $e")
+                }
+            }
+        }
+        ctx.registerReceiver(
+            receiver,
+            android.content.IntentFilter(android.content.Intent.ACTION_BOOT_COMPLETED),
+        )
     }
 }
