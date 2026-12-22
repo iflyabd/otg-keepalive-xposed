@@ -4,5 +4,6 @@
         <item>com.android.settings</item>
         <item>com.android.systemui</item>
         <item>android</item>
+        <item>org.lineageos.settings</item>
     </string-array>
 </resources>

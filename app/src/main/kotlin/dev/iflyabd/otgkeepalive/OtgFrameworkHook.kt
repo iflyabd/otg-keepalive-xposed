@@ -113,7 +113,7 @@ object OtgFrameworkHook {
                     val s = arg?.toString() ?: continue
                     if (s.contains("otg", ignoreCase = true)) {
                         XposedBridge.log("OtgKeepalive: blocked OTG alarm via ${param.method.name}: $s")
-                        param.result = null
+                        param.setResult(null)
                         return
                     }
                 }
@@ -121,7 +121,7 @@ object OtgFrameworkHook {
                 val trace = Thread.currentThread().stackTrace.take(12).joinToString("|") { it.toString() }
                 if (trace.contains("Otg", ignoreCase = true) && trace.contains("Alarm", ignoreCase = true)) {
                     XposedBridge.log("OtgKeepalive: blocked OTG alarm via stack: ${param.method.name}")
-                    param.result = null
+                    param.setResult(null)
                 }
             }
         }
@@ -154,7 +154,7 @@ object OtgFrameworkHook {
                         // Turning OTG support off while keepalive is on -> block.
                         if (value == "0" || value.equals("false", ignoreCase = true)) {
                             XposedBridge.log("OtgKeepalive: blocked SystemProperties $key -> $value")
-                            param.result = null
+                            param.setResult(null)
                         }
                     }
                 },
@@ -217,6 +217,10 @@ object OtgFrameworkHook {
                         )
                     } catch (e: Throwable) {
                         XposedBridge.log("OtgKeepalive: boot settings mirror failed: $e")
+                    }
+                    // Android 17 AOSP/PixelOS: force the OPlus OTG switch node too.
+                    if (OtgHelper.isOplusOtgNodeSupported()) {
+                        OtgHelper.writeOtgSwitch(true)
                     }
                 } catch (e: Throwable) {
                     XposedBridge.log("OtgKeepalive: boot onReceive failed: $e")

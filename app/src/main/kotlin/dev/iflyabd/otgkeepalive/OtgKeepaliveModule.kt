@@ -15,6 +15,9 @@ class OtgKeepaliveModule : IXposedHookLoadPackage {
             "com.android.systemui", "android" -> {
                 OtgFrameworkHook.init(lpparam)
             }
+            "org.lineageos.settings" -> {
+                OtgPixelOsHook.init(lpparam)
+            }
         }
     }
 }
